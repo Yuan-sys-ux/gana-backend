@@ -957,21 +957,6 @@ app.get('/api/laporan-penjualan', async (req, res) => {
     // Default to the latest month with sales data, or current month if empty
     const selectedMonth = bulan || availableMonths[0] || new Date().toISOString().slice(0, 7);
 
-    // Future month check (> June 2026)
-    if (selectedMonth > '2026-06') {
-      return res.json({
-        success: true,
-        selectedMonth,
-        availableMonths,
-        data: {
-          totalRevenue: 0,
-          totalDus: 0,
-          avgOrder: 0,
-          topCustomers: [],
-          brandBreakdown: []
-        }
-      });
-    }
 
     // 2. Total Revenue and Average Order
     const [revRows] = await pool.query(`
@@ -1055,7 +1040,7 @@ app.get('/api/laporan-penjualan', async (req, res) => {
 app.get('/api/kunjungan', async (req, res) => {
   try {
     const query = `
-      SELECT l.id_laporan AS id, l.tgl_kunjungan AS date, l.foto_visit AS image, l.catatan AS note,
+      SELECT l.id_laporan AS id, l.id_pelanggan, l.tgl_kunjungan AS date, l.foto_visit AS image, l.catatan AS note,
              l.has_order AS hasOrder, l.nilai_order AS orderValue,
              s.nama_sales AS salesName, p.nama_bengkel AS bengkelName
       FROM laporan_kunjungan l
@@ -1084,14 +1069,17 @@ app.get('/api/kunjungan', async (req, res) => {
 });
 
 app.post('/api/kunjungan', async (req, res) => {
-  const { sales_id, pelanggan_id, tgl_kunjungan, foto_visit, catatan, has_order, nilai_order } = req.body;
+  const { sales_id, pelanggan_id, id_pelanggan, tgl_kunjungan, foto_visit, catatan, has_order, nilai_order } = req.body;
+  const target_sales_id = sales_id || (req.user && req.user.role === 'sales' ? req.user.id : null);
+  const target_pelanggan_id = pelanggan_id || id_pelanggan || null;
+
   try {
     const [result] = await pool.query(`
       INSERT INTO laporan_kunjungan (id_sales, id_pelanggan, tgl_kunjungan, foto_visit, catatan, has_order, nilai_order)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `, [
-      sales_id || 1, 
-      pelanggan_id || 1, 
+      target_sales_id, 
+      target_pelanggan_id, 
       tgl_kunjungan || new Date(), 
       foto_visit || null, 
       catatan || '',
@@ -1347,21 +1335,6 @@ app.get('/api/owner/dashboard', async (req, res) => {
   const selectedMonth = bulan || new Date().toISOString().slice(0, 7);
 
   try {
-    if (selectedMonth > '2026-06') {
-      return res.json({
-        success: true,
-        selectedMonth,
-        stats: {
-          totalPiutang: 0,
-          piutangJatuhTempo: 0,
-          countBengkelJatuhTempo: 0,
-          salesMTD: 0,
-          purchaseMTD: 0
-        },
-        chartData: [],
-        topReceivables: []
-      });
-    }
 
     // 1. Total outstanding piutang (all-time unpaid up to selectedMonth)
     const [piutangRows] = await pool.query(`
