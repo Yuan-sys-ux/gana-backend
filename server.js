@@ -1336,21 +1336,21 @@ app.get('/api/owner/dashboard', async (req, res) => {
 
   try {
 
-    // 1. Total outstanding piutang (all-time unpaid up to selectedMonth)
+    // 1. Total outstanding piutang (global, real-time unpaid)
     const [piutangRows] = await pool.query(`
       SELECT COALESCE(SUM(total_netto), 0) AS totalPiutang
       FROM penjualan
-      WHERE status_bayar = 'Belum Lunas' AND DATE_FORMAT(tgl_invoice, '%Y-%m') <= ?
-    `, [selectedMonth]);
+      WHERE status_bayar = 'Belum Lunas'
+    `);
     const totalPiutang = Number(piutangRows[0].totalPiutang);
 
-    // 2. Piutang jatuh tempo (all-time unpaid and overdue)
+    // 2. Piutang jatuh tempo (global, real-time unpaid and overdue)
     const [overdueRows] = await pool.query(`
       SELECT COALESCE(SUM(total_netto), 0) AS piutangJatuhTempo,
              COUNT(DISTINCT id_pelanggan) AS countBengkelJatuhTempo
       FROM penjualan
-      WHERE status_bayar = 'Belum Lunas' AND tgl_jatuh_tempo < CURRENT_DATE() AND DATE_FORMAT(tgl_invoice, '%Y-%m') <= ?
-    `, [selectedMonth]);
+      WHERE status_bayar = 'Belum Lunas' AND tgl_jatuh_tempo < CURRENT_DATE()
+    `);
     const piutangJatuhTempo = Number(overdueRows[0].piutangJatuhTempo);
     const countBengkelJatuhTempo = Number(overdueRows[0].countBengkelJatuhTempo);
 
