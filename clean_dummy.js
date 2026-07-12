@@ -110,6 +110,16 @@ async function main() {
       console.log(`Deleted ${delCustomers.affectedRows} pelanggan records.`);
     }
 
+    // 8.5 Delete dummy pembelian (incoming stock)
+    const [purRows] = await conn.query('SELECT id_pembelian FROM pembelian WHERE no_sj_supplier LIKE "SJ-SUP-%"');
+    const dummyPurIds = purRows.map(r => r.id_pembelian);
+    console.log(`Found ${dummyPurIds.length} dummy incoming stock purchases.`);
+    if (dummyPurIds.length > 0) {
+      await conn.query('DELETE FROM detail_pembelian WHERE id_pembelian IN (?)', [dummyPurIds]);
+      await conn.query('DELETE FROM pembelian WHERE id_pembelian IN (?)', [dummyPurIds]);
+      console.log(`Deleted ${dummyPurIds.length} dummy purchases and their details.`);
+    }
+
     // 9. Delete dummy products (only those not referenced in detail_pembelian or other tables)
     const [refProdRows] = await conn.query('SELECT DISTINCT id_produk FROM detail_pembelian');
     const refProdIds = refProdRows.map(r => r.id_produk);

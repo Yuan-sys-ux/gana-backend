@@ -150,7 +150,8 @@ async function main() {
     // ----------------------------------------------------
     console.log('Seeding customers and addresses...');
     const hashedPwd = await bcrypt.hash('bengkel123', 10);
-    for (const name of customerNames) {
+    const limitedCustomerNames = customerNames.slice(0, 8);
+    for (const name of limitedCustomerNames) {
       const [rows] = await conn.query('SELECT id_pelanggan FROM pelanggan WHERE nama_bengkel = ?', [name]);
       if (rows.length === 0) {
         const username = name.toLowerCase().replace(/[^a-z0-9]/g, '') + getRandomRange(10, 99);
@@ -187,16 +188,24 @@ async function main() {
     // ----------------------------------------------------
     // 4. SEED SALES ORDERS (PENJUALAN)
     // ----------------------------------------------------
-    console.log('Seeding 100 dummy sales orders...');
+    console.log('Seeding 15 dummy sales orders...');
     let seededOrdersCount = 0;
     
     // Clear out some existing dummy orders if necessary, but here we just append new unique ones
-    for (let i = 1; i <= 100; i++) {
+    for (let i = 1; i <= 15; i++) {
       const customer = getRandomElement(allCustomers);
       const salesId = getRandomElement(salesIds);
       const staffId = getRandomElement(staffIds);
       
-      const invoiceDate = getRandomDate();
+      // Ensure the first 8 sales orders are within the current month (July 2026)
+      let invoiceDate;
+      if (i <= 8) {
+        invoiceDate = new Date();
+        invoiceDate.setDate(getRandomRange(1, new Date().getDate()));
+        invoiceDate.setHours(getRandomRange(8, 17), getRandomRange(0, 59), getRandomRange(0, 59));
+      } else {
+        invoiceDate = getRandomDate();
+      }
       const invoiceDateStr = invoiceDate.toISOString().slice(0, 19).replace('T', ' ');
       
       // Payment terms
@@ -301,10 +310,10 @@ async function main() {
     // ----------------------------------------------------
     // 5. SEED VISIT LOGS (LAPORAN_KUNJUNGAN)
     // ----------------------------------------------------
-    console.log('Seeding 100 dummy visit logs...');
+    console.log('Seeding 15 dummy visit logs...');
     let seededVisitsCount = 0;
     
-    for (let i = 1; i <= 100; i++) {
+    for (let i = 1; i <= 15; i++) {
       const customer = getRandomElement(allCustomers);
       const salesId = getRandomElement(salesIds);
       const visitDate = getRandomDate();
@@ -325,6 +334,102 @@ async function main() {
       seededVisitsCount++;
     }
     console.log(`Successfully seeded ${seededVisitsCount} visit logs.`);
+
+    // ----------------------------------------------------
+    // 6. SEED INCOMING STOCK / PURCHASES (PEMBELIAN)
+    // ----------------------------------------------------
+    console.log('Seeding dummy incoming stock (pembelian)...');
+    
+    // Ensure suppliers exist
+    const [supCountRows] = await conn.query('SELECT COUNT(*) AS cnt FROM suppliers');
+    if (supCountRows[0].cnt === 0) {
+      await conn.query("INSERT INTO suppliers (id_supplier, nama_supplier, is_active) VALUES (1, 'PT. PLI (Petronas)', 1)");
+      await conn.query("INSERT INTO suppliers (id_supplier, nama_supplier, is_active) VALUES (2, 'PT. ABM (Kixx)', 1)");
+      console.log('Default suppliers seeded.');
+    }
+    
+    const [allSuppliers] = await conn.query('SELECT id_supplier FROM suppliers WHERE is_active = 1');
+    const supplierIdsList = allSuppliers.map(s => s.id_supplier);
+
+    // Seed 10 purchases
+    const purchaseStatuses = [
+      { qc: 'Menunggu', dateOffsetDays: 0 },
+      { qc: 'Menunggu', dateOffsetDays: 0 },
+      { qc: 'Sesuai', dateOffsetDays: 0 },
+      { qc: 'Sesuai', dateOffsetDays: 0 },
+      { qc: 'Sesuai', dateOffsetDays: 1 },
+      { qc: 'Sesuai', dateOffsetDays: 1 },
+      { qc: 'Sesuai', dateOffsetDays: 2 },
+      { qc: 'Cacat/Retur', dateOffsetDays: 0 },
+      { qc: 'Cacat/Retur', dateOffsetDays: 1 },
+      { qc: 'Cacat/Retur', dateOffsetDays: 2 }
+    ];
+
+    let seededPurchasesCount = 0;
+    for (let i = 0; i < purchaseStatuses.length; i++) {
+      const itemStatus = purchaseStatuses[i];
+      const supplierId = getRandomElement(supplierIdsList);
+      
+      const purchaseDate = new Date();
+      purchaseDate.setDate(purchaseDate.getDate() - itemStatus.dateOffsetDays);
+      const purchaseDateStr = purchaseDate.toISOString().slice(0, 19).replace('T', ' ');
+      
+      const sjNum = `SJ-SUP-${purchaseDate.getTime().toString().slice(-6)}-${i.toString().padStart(2, '0')}`;
+      
+      // Select 1 to 3 random products
+      const numProducts = getRandomRange(1, 3);
+      const purchaseProducts = [];
+      const usedProductIds = new Set();
+      
+      while (purchaseProducts.length < numProducts) {
+        const prod = getRandomElement(allProducts);
+        if (!usedProductIds.has(prod.id_produk)) {
+          usedProductIds.add(prod.id_produk);
+          purchaseProducts.push(prod);
+        }
+      }
+      
+      let totalBayar = 0;
+      const details = [];
+      for (const prod of purchaseProducts) {
+        const qtyBeli = getRandomRange(20, 80);
+        const subtotal = qtyBeli * Number(prod.harga_het) * 0.8; // Wholesale price discount
+        totalBayar += subtotal;
+        details.push({
+          productId: prod.id_produk,
+          qtyBeli,
+          subtotal
+        });
+      }
+      
+      // Insert pembelian
+      const [purResult] = await conn.query(`
+        INSERT INTO pembelian (id_supplier, no_sj_supplier, tgl_beli, status_qc, total_bayar, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `, [
+        supplierId,
+        sjNum,
+        purchaseDateStr,
+        itemStatus.qc,
+        totalBayar,
+        purchaseDateStr,
+        purchaseDateStr
+      ]);
+      
+      const purchaseId = purResult.insertId;
+      
+      // Insert detail_pembelian
+      for (const det of details) {
+        await conn.query(`
+          INSERT INTO detail_pembelian (id_pembelian, id_produk, qty_beli, subtotal)
+          VALUES (?, ?, ?, ?)
+        `, [purchaseId, det.productId, det.qtyBeli, det.subtotal]);
+      }
+      
+      seededPurchasesCount++;
+    }
+    
+    console.log(`Successfully seeded ${seededPurchasesCount} incoming stock (pembelian) records.`);
     console.log('All dummy seeding completed successfully!');
 
   } catch (err) {
